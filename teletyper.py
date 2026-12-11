@@ -31,6 +31,7 @@ class Teletyper:
         self.port = port
         self.byte_delay = (10.0 / baud) if baud > 0 else 0.0
 
+        self.legacy_newlines = False
         self.sock = None
         self.connected = threading.Event()
         self.stop_event = threading.Event()
@@ -67,7 +68,6 @@ class Teletyper:
         self.connect_btn = ttk.Button(top, text="Connect", command=self.connect)
         self.connect_btn.pack(side="right")
 
-        # output
         self.output = scrolledtext.ScrolledText(
             frame, width=80, height=22, wrap="char", state="disabled"
         )
@@ -191,7 +191,7 @@ class Teletyper:
         if not self.connected.is_set():
             self._append_output("\n[not connected — click Connect first]\n")
             return "break"
-        text = self.entry.get()
+        text = self.entry.get().upper()
         self.entry.delete(0, "end")
         self._send(text.encode("ascii", errors="replace") + b"\r")
         return "break"
@@ -247,9 +247,19 @@ class Teletyper:
 
     def _append_output(self, data):
         text = data.decode("ascii", errors="replace")
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
         self.output.configure(state="normal")
-        self.output.insert("end", text)
+        if self.legacy_newlines:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+            self.output.insert("end", text)
+        else:
+            for char in text:
+                if char == "\r":
+                    self.output.mark_set("insert", "insert linestart")
+                    self.output.delete("insert", "insert lineend")
+                elif char == "\n":
+                    self.output.insert("end", "\n")
+                else:
+                    self.output.insert("insert", char)
         self.output.see("end")
         self.output.configure(state="disabled")
 
@@ -370,10 +380,12 @@ def main():
         "--baud", type=int, default=DEFAULT_BAUD,
         help="Tape pacing in baud (0 = no delay between chunks)",
     )
+    parser.add_argument("--legacy-newlines", action="store_true", help="Render CR as newline for legacy emulators")
     args = parser.parse_args()
 
     root = tk.Tk()
-    Teletyper(root, args.host, args.port, args.baud)
+    teletyper = Teletyper(root, args.host, args.port, args.baud)
+    teletyper.legacy_newlines = args.legacy_newlines
     root.mainloop()
 
 
